@@ -1,0 +1,61 @@
+name: gen
+on:
+  push:
+    paths:
+      - request.txt
+  workflow_dispatch:
+    inputs:
+      name:
+        description: dosya adi
+        default: gorsel
+      prompt:
+        description: prompt
+        required: true
+      steps:
+        description: adim (1-8)
+        default: "4"
+permissions:
+  contents: write
+concurrency:
+  group: gen
+  cancel-in-progress: false
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: uret
+        env:
+          PASS: ${{ secrets.WORKER_PASS }}
+          WORKER: https://karga-gorsel.ali-r-za-karga.workers.dev
+        run: |
+          set -e
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            NAME="${{ github.event.inputs.name }}"
+            PROMPT="${{ github.event.inputs.prompt }}"
+            STEPS="${{ github.event.inputs.steps }}"
+          else
+            NAME="$(head -n1 request.txt | tr -d '\r')"
+            PROMPT="$(tail -n +2 request.txt)"
+            STEPS="4"
+          fi
+          [ -z "$NAME" ] && NAME="gorsel"
+          mkdir -p images
+          echo "Uretiliyor: $NAME"
+          code=$(curl -sS -G "$WORKER/gen" \
+            --data-urlencode "k=$PASS" \
+            --data-urlencode "steps=$STEPS" \
+            --data-urlencode "prompt=$PROMPT" \
+            -o "images/$NAME.jpg" -w "%{http_code}")
+          echo "HTTP $code"
+          file "images/$NAME.jpg"
+          if [ "$code" != "200" ]; then
+            echo "HATA icerigi:"; cat "images/$NAME.jpg"; exit 1
+          fi
+      - name: commit
+        run: |
+          git config user.name gorsel-bot
+          git config user.email bot@users.noreply.github.com
+          git add images/
+          git commit -m "gen $(date -u +%FT%TZ)" || { echo 'degisiklik yok'; exit 0; }
+          git push
